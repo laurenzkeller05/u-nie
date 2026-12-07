@@ -87,6 +87,19 @@ def mymci():
     return _mymci
 
 
+_mail = None
+
+
+def mail():
+    global _mail
+    if _mail is None:
+        from mci.mail import MailClient
+
+        _mail = MailClient()
+        _mail.ensure()
+    return _mail
+
+
 def try_source(name: str, fn: Callable[[], list], warnings: list[str]) -> list:
     try:
         return fn()
@@ -98,7 +111,8 @@ def try_source(name: str, fn: Callable[[], list], warnings: list[str]) -> list:
 # ── Befehle ──────────────────────────────────────────────────────────────────
 def cmd_status(args):
     out = {}
-    for name, fn in (("sakai", lambda: sakai().whoami()), ("mymci", lambda: mymci().userinfo())):
+    for name, fn in (("sakai", lambda: sakai().whoami()), ("mymci", lambda: mymci().userinfo()),
+                     ("mail", lambda: mail().whoami())):
         try:
             info = fn()
             out[name] = {"ok": True, "user": info.get("displayName") or info.get("name") or info.get("userEid")}
@@ -334,6 +348,52 @@ def cmd_draft(args):
     emit(args, res, human)
 
 
+def cmd_mail(args):
+    items = mail().search(folder=args.folder, days=args.days or None, unread=args.unread,
+                          sender=args.sender, text=args.search, limit=args.limit)
+
+    def human():
+        if not items:
+            print(c(GRN, "Keine passenden Mails."))
+        for m in items:
+            dot = c(CYA, "●") if m["unread"] else " "
+            print(f"{dot} {local(m['date']):>22}  {c(BOLD, m['subject'])}")
+            print(f"  {'':>22}  {c(DIM, m['from'])}  uid={c(CYA, m['uid'])}")
+
+    emit(args, items, human)
+
+
+def cmd_mail_read(args):
+    from mci.mail import save_attachments
+
+    m = mail().message(args.uid, folder=args.folder)
+    if args.save is not None:
+        target = Path(args.save) if args.save else (
+            config.files_dir() / "Mail-Anhänge"
+            / safe_name(f"{m['date']:%Y-%m-%d}_{m['subject']}" if m.get("date") else m["subject"]))
+        m["saved"] = save_attachments(m["attachments"], target) if m["attachments"] else []
+    for a in m["attachments"]:
+        a.pop("data", None)  # Bytes nicht ausgeben
+
+    def human():
+        print(c(BOLD, m["subject"]))
+        print(c(DIM, f"Von:   {m['from']}\nAn:    {m['to']}" + (f"\nCc:    {m['cc']}" if m["cc"] else "")
+                + f"\nDatum: {local(m['date'])}"))
+        print()
+        print(m["text"] or "(kein Text)")
+        for a in m["attachments"]:
+            print(c(DIM, f"📎 {a['name']} ({a['size'] // 1024} kB)"))
+        for p in m.get("saved") or []:
+            print(c(GRN, f"→ {p}"))
+
+    emit(args, m, human)
+
+
+def cmd_mail_folders(args):
+    items = mail().folders()
+    emit(args, items, lambda: print("\n".join(items)))
+
+
 def cmd_raw(args):
     client = sakai() if args.system == "sakai" else mymci()
     print(json.dumps(client.get(args.path), ensure_ascii=False, indent=2, default=str))
@@ -376,6 +436,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("files", nargs="*")
     sp.add_argument("--text", help="Text fürs Textfeld (ersetzt den bisherigen)")
     sp.add_argument("--dry-run", action="store_true")
+    sp = add("mail", cmd_mail, "MCI-Postfach durchsuchen (nur lesend)")
+    sp.add_argument("--days", type=int, default=14, help="Zeitraum in Tagen, 0 = alle")
+    sp.add_argument("--unread", action="store_true", help="nur ungelesene")
+    sp.add_argument("--from", dest="sender", help="Absender enthält TEXT")
+    sp.add_argument("--search", help="Betreff/Text enthält TEXT")
+    sp.add_argument("--folder", default="INBOX")
+    sp.add_argument("--limit", type=int, default=30)
+    sp = add("mail-read", cmd_mail_read, "eine Mail lesen (markiert sie nicht als gelesen)")
+    sp.add_argument("uid")
+    sp.add_argument("--folder", default="INBOX")
+    sp.add_argument("--save", nargs="?", const="", metavar="DIR",
+                    help="Anhänge speichern (ohne DIR: <Uni>/Mail-Anhänge/<Datum_Betreff>/)")
+    add("mail-folders", cmd_mail_folders, "Ordner im Postfach")
     sp = add("raw", cmd_raw, "rohes JSON (zum Erkunden)")
     sp.add_argument("system", choices=["sakai", "mymci"])
     sp.add_argument("path")
@@ -392,7 +465,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     except Exception as e:  # SakaiError, HTTP-Fehler usw. lesbar statt Traceback
-        if type(e).__name__ in ("SakaiError", "MyMCIError", "DraftError", "HTTPError", "ConnectionError", "Timeout"):
+        if type(e).__name__ in ("SakaiError", "MyMCIError", "DraftError", "MailError","HTTPError", "ConnectionError", "Timeout"):
             print(c(RED, f"✗ {type(e).__name__}: {e}"), file=sys.stderr)
             return 1
         raise
