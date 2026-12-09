@@ -1,4 +1,5 @@
 .env
+CLAUDE.local.md
 data/
 .venv/
 __pycache__/

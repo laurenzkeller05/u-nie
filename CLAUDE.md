@@ -1,6 +1,6 @@
 # mci_durchgespielt
 
-Lokales Python-CLI `mci`, das Laurenz' Uni-Daten (MCI Innsbruck, Medizintechnik, 3. Semester) aus **Sakai@MCI** (https://sakai.mci4me.at/portal) und **myMCI** (https://my.mci4me.at) liest: Kurse, Deadlines, Assignments, Kursdateien, Ankündigungen, Noten, Stundenplan.
+Lokales Python-CLI `mci`, das die Uni-Daten des Users (MCI Innsbruck, unabhängig vom Studiengang) aus **Sakai@MCI** (https://sakai.mci4me.at/portal) und **myMCI** (https://my.mci4me.at) liest: Kurse, Deadlines, Assignments, Kursdateien, Ankündigungen, Noten, Stundenplan.
 
 Läuft nur lokal und nur auf Anfrage aus dem Chat. Kein Cron, kein Server, kein Hintergrunddienst.
 
@@ -37,11 +37,11 @@ mci raw sakai|mymci <path>          # Roh-JSON zum Erkunden
 
 ## Wo Dateien liegen
 
-- Kursdateien: `MCI_UNI_DIR/<n>_Semester/Sakai/<Kurs>/` (Default-Wurzel `~/Me/Uni`, Semester aus dem Kurscode; allgemeine Sites unter `Sakai_Allgemein/`; `sync-files` lädt nur das aktuelle Semester, `--all` alle), außerhalb des Repos, per Synology synchronisiert.
+- Kursdateien: `MCI_UNI_DIR/<n>_Semester/Sakai/<Kurs>/` (Default-Wurzel `~/Me/Uni`, Semester aus dem Kurscode; allgemeine Sites unter `Sakai_Allgemein/`; `sync-files` lädt nur das aktuelle Semester, `--all` alle), außerhalb des Repos.
 - Assignment-Material: `<KURSORDNER>/_Assignments/<Titel>/` mit `aufgabe.md` + Anhängen.
 - Vorbereitete Abgaben: `<KURSORDNER>/_Assignments/<Titel>/abgabe/`.
-- Bestehende eigene Kursordner (manuell gepflegt): `~/Me/Uni/3_Semester/<Fach>/` (z. B. `Bildverarbeitung`, `Biosignalverarbeitung`, `Embedded_syst`, `Fertigungstechnik`, `Programmieren_3`, `Ai_Enterprneurship`). Nicht überschreiben oder umsortieren.
-- LaTeX-Vorlage für Laborberichte: `~/Me/Uni/LaTeXvorlage Laborberichte` (bei Laborberichten als Basis kopieren, nicht direkt bearbeiten).
+- Eigene, manuell gepflegte Ordner im Uni-Ordner (z. B. `MCI_UNI_DIR/<n>_Semester/<Fach>/`) nicht überschreiben oder umsortieren.
+- Persönliche Pfade (eigene Kursordner, Vorlagen wie eine LaTeX-Vorlage für Laborberichte) stehen in `CLAUDE.local.md` (gitignored). Vorlagen immer als Basis kopieren, nie direkt bearbeiten.
 
 ## Sicherheitsregeln
 
@@ -55,7 +55,7 @@ mci raw sakai|mymci <path>          # Roh-JSON zum Erkunden
 
 ## Akademische Integrität
 
-- Ziel ist, dass Laurenz die Aufgabe versteht und selbst löst: erklären, strukturieren, Feedback geben, Entwürfe liefern, die er prüft, überarbeitet und verantwortet.
+- Ziel ist, dass der User die Aufgabe versteht und selbst löst: erklären, strukturieren, Feedback geben, Entwürfe liefern, die der User prüft, überarbeitet und verantwortet.
 - KI-Regeln des Kurses beachten (stehen oft in Aufgabe, Syllabus oder Ankündigung). Bei Verbot von KI-Hilfe nur erklären und Feedback geben, keine abgabefertigen Texte/Codes.
 - Klar sagen, wenn KI-generierte Teile vermutlich offengelegt werden müssen (z. B. KI-Erklärung im Bericht), und welche Teile das betrifft.
 - Keine erfundenen Messwerte, Quellen oder Zitate. Einzelarbeiten nicht als Gruppenarbeit und umgekehrt behandeln.
@@ -66,14 +66,14 @@ ENZO (Second-Brain-MCP) bekommt Uni-Daten **nur, wenn der User es verlangt**.
 
 - Projektnotiz: `projects/studium-mci`, Tag `#studium-mci`, Space `privat`.
 - Todos über `todo_add` / `todo_update` mit Projekt `studium-mci`; vorher `todos` mit Ansicht `in` `studium-mci` lesen und Dubletten vermeiden (gleicher Kurs + Titel + Datum → `todo_update` statt neu).
-- Titel kurz (≤ 80 Zeichen), z. B. `Biosignal: Übung 3 abgeben`; Fälligkeit als `YYYY-MM-DD` (Europe/Vienna); Details (Link, Assignment-ID, Anforderungen, Pfad zu `aufgabe.md`) in `notes`.
+- Titel kurz (≤ 80 Zeichen), z. B. `Statistik: Übung 3 abgeben`; Fälligkeit als `YYYY-MM-DD` (Europe/Vienna); Details (Link, Assignment-ID, Anforderungen, Pfad zu `aufgabe.md`) in `notes`.
 - Wichtig setzt der User, nicht Claude.
 
 ## Entwurf hochladen (`mci draft`)
-- `uv run mci draft <assignment-id> <datei> [...] [--dry-run]` lädt Dateien in Sakai als **Entwurf** hoch ("Save Draft"). Finales Abgeben ist im Code gesperrt (`option=post/confirm` wird verweigert); abgeben macht Laurenz selbst im Browser.
+- `uv run mci draft <assignment-id> <datei> [...] [--dry-run]` lädt Dateien in Sakai als **Entwurf** hoch ("Save Draft"). Finales Abgeben ist im Code gesperrt (`option=post/confirm` wird verweigert); abgeben macht der User selbst im Browser.
 - Immer zuerst `--dry-run`, nur auf ausdrücklichen Wunsch im Chat ausführen. Bei Gruppenabgaben sieht die ganze Gruppe den Entwurf.
 - Nutzt einen Portal-Formular-Login (`/portal/relogin`), weil nur der ein CSRF-Token liefert.
 
 ## Repo vs. privat
-- Öffentliches Repo (`laurenzkeller05/u-nie`): nur CLI, Schnittstellen, Skills, Doku.
+- Öffentliches Repo: nur CLI, Schnittstellen, Skills, Doku. Nichts Persönliches (Name, Studiengang, eigene Pfade) – das gehört in `CLAUDE.local.md`.
 - Lösungen, Abgaben, Kursdateien gehören nach `workspace/` (gitignored) bzw. in den Uni-Ordner – nie committen.
