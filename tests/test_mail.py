@@ -2,6 +2,8 @@ from datetime import datetime, timezone
 from email.message import EmailMessage
 
 import imaplib
+import ssl
+
 import pytest
 
 from mci import config, mail
@@ -62,7 +64,8 @@ def test_save_attachments_never_overwrites(tmp_path):
 class FakeIMAP:
     """Nimmt alle Befehle auf, damit wir prüfen können, dass nichts verändert wird."""
 
-    def __init__(self, host, port, timeout=None, accept=("u",)):
+    def __init__(self, host, port, ssl_context=None, timeout=None, accept=("u",)):
+        self.ssl_context = ssl_context
         self.calls = []
         self.accept = accept
 
@@ -91,8 +94,8 @@ def client(monkeypatch):
     monkeypatch.setattr(config, "mail_credentials", lambda: ("u@mci4me.at", "pw"))
     fake = {}
 
-    def factory(host, port, timeout=None):
-        fake["imap"] = FakeIMAP(host, port, timeout)
+    def factory(host, port, ssl_context=None, timeout=None):
+        fake["imap"] = FakeIMAP(host, port, ssl_context, timeout)
         return fake["imap"]
 
     c = mail.MailClient(host="example", imap_factory=factory)
@@ -117,7 +120,35 @@ def test_client_is_read_only(client):
 
 def test_login_failure_hides_password(monkeypatch):
     monkeypatch.setattr(config, "mail_credentials", lambda: ("x@mci4me.at", "geheim123"))
-    c = mail.MailClient(host="example", imap_factory=lambda h, p, timeout=None: FakeIMAP(h, p, accept=()))
+    c = mail.MailClient(host="example", imap_factory=lambda h, p, ssl_context=None, timeout=None: FakeIMAP(h, p, accept=()))
     with pytest.raises(config.AuthError) as e:
         c.ensure()
     assert "geheim123" not in str(e.value)
+
+
+def test_tls_context_verifies_certificates():
+    ctx = mail.tls_context()
+    assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+    assert ctx.minimum_version >= ssl.TLSVersion.TLSv1_2
+
+
+def test_client_passes_verifying_context(client):
+    c, fake = client
+    c.ensure()
+    ctx = fake["imap"].ssl_context
+    assert ctx is not None and ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+
+
+def test_bad_certificate_aborts_before_login(monkeypatch):
+    monkeypatch.setattr(config, "mail_credentials", lambda: ("u@mci4me.at", "geheim123"))
+
+    def factory(host, port, ssl_context=None, timeout=None):
+        err = ssl.SSLCertVerificationError("certificate verify failed")
+        err.verify_message = "self-signed certificate"
+        raise err
+
+    c = mail.MailClient(host="example", imap_factory=factory)
+    with pytest.raises(mail.MailError) as e:
+        c.ensure()
+    assert "Zertifikat" in str(e.value) and "geheim123" not in str(e.value)
+    assert c.imap is None
