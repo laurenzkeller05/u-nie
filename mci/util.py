@@ -95,7 +95,7 @@ _CODE_RE = re.compile(r"\s+[A-Z]{2,}-B-[\w+\-]+$")
 
 
 def course_info(title: str) -> tuple[int | None, str]:
-    """'WS 2026 Biosignalverarbeitung MGST-B-3-BB-BS-ILV' -> (3, 'Biosignalverarbeitung')."""
+    """'WS 2026 Statistik ABCD-B-3-XY-ST-ILV' -> (3, 'Statistik')."""
     m = re.search(r"-B-(\d)", title or "")
     sem = int(m.group(1)) if m and _SEM_RE.match(title) else None
     name = _CODE_RE.sub("", _SEM_RE.sub("", title or "")).strip()
