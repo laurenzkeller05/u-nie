@@ -5,12 +5,15 @@ from __future__ import annotations
 import email
 import imaplib
 import re
+import ssl
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.policy import default as default_policy
 from email.utils import getaddresses, parsedate_to_datetime
 from pathlib import Path
 from typing import Iterable
+
+import certifi
 
 from mci import config
 from mci.util import html_to_text, safe_name
@@ -146,12 +149,27 @@ def save_attachments(atts: list[dict], target: Path) -> list[str]:
     return saved
 
 
+def tls_context() -> ssl.SSLContext:
+    """TLS mit Zertifikats- und Hostnamenprüfung, mindestens TLS 1.2.
+
+    imaplib nimmt ohne eigenen Kontext ssl._create_stdlib_context(), der Zertifikate
+    NICHT prüft (verify_mode=CERT_NONE). Deshalb immer diesen Kontext übergeben.
+    Vertraut den System-Roots plus dem Mozilla-Bundle (certifi), weil Windows seltene
+    Roots (z. B. HARICA, die CA von mail.mci4me.at) erst bei Bedarf nachlädt."""
+    ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
+    ctx.load_verify_locations(cafile=certifi.where())
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    return ctx
+
+
 # ── Client ───────────────────────────────────────────────────────────────────
 class MailClient:
-    def __init__(self, host: str | None = None, port: int = 993, imap_factory=imaplib.IMAP4_SSL):
+    def __init__(self, host: str | None = None, port: int = 993, imap_factory=imaplib.IMAP4_SSL,
+                 ssl_context: ssl.SSLContext | None = None):
         self.host = host or config.mail_host()
         self.port = port
         self._factory = imap_factory
+        self._ssl_context = ssl_context or tls_context()
         self.imap = None
         self.user = None
         self._folder = None
@@ -160,6 +178,8 @@ class MailClient:
         sub = str(args[0]).upper() if name.upper() == "UID" and args else ""
         if name.upper() in FORBIDDEN or sub in FORBIDDEN:
             raise MailError(f"{name} {sub} ist gesperrt (nur lesender Zugriff).".replace("  ", " "))
+        if self.imap is None:
+            raise MailError("Keine IMAP-Verbindung.")
         typ, data = getattr(self.imap, name.lower())(*args)
         if typ != "OK":
             raise MailError(f"IMAP {name} fehlgeschlagen: {_txt(data)}")
@@ -170,7 +190,10 @@ class MailClient:
             return
         user, pw = config.mail_credentials()
         try:
-            self.imap = self._factory(self.host, self.port, timeout=30)
+            self.imap = self._factory(self.host, self.port, ssl_context=self._ssl_context, timeout=30)
+        except ssl.SSLCertVerificationError as e:
+            raise MailError(f"TLS-Zertifikat von {self.host} ungültig, Verbindung abgebrochen "
+                            f"(kein Login gesendet): {e.verify_message}") from e
         except OSError as e:
             raise MailError(f"Mailserver {self.host} nicht erreichbar: {e}") from e
         # Erst die volle Adresse, dann nur den Teil vor dem @ probieren.
